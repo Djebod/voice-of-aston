@@ -338,12 +338,39 @@
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
         <div class="qlabel" style="margin-bottom:0;">📋 Seluruh Masukan Karyawan</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn-secondary" id="gmExport" type="button" style="font-size:12px;padding:8px 14px;">📥 Export ke Excel</button>
-          <button class="btn-secondary" id="gmShowChangePass" type="button" style="font-size:12px;padding:8px 14px;">Ganti Password</button>
+          <button class="btn-secondary" id="gmExport" type="button" style="font-size:12px;padding:8px 14px;">📥 Export Excel</button>
+          <button class="btn-secondary" id="gmOpenSheet" type="button" style="font-size:12px;padding:8px 14px;">📊 Buka Google Sheet</button>
+          <button class="btn-secondary" id="gmShowConfig" type="button" style="font-size:12px;padding:8px 14px;">⚙️ Konfigurasi</button>
+          <button class="btn-secondary" id="gmShowChangePass" type="button" style="font-size:12px;padding:8px 14px;">🔑 Ganti Password</button>
           <button class="btn-secondary" id="gmLogout" type="button" style="font-size:12px;padding:8px 14px;border-color:var(--danger);color:var(--danger);">Keluar</button>
         </div>
       </div>
       <div id="loggedInAs" style="font-size:11.5px;color:var(--muted);margin-bottom:16px;"></div>
+
+      <!-- Config Panel -->
+      <div id="gmConfigPanel" style="display:none;background:#f7f6f1;border:1px solid var(--line);border-radius:12px;padding:18px 18px 14px;margin-bottom:18px;">
+        <div class="qlabel" style="font-size:14px;margin-bottom:12px;">⚙️ Konfigurasi Integrasi</div>
+
+        <div style="margin-bottom:10px;">
+          <div class="qsub" style="margin-bottom:4px;">URL Google Apps Script <span style="color:var(--muted);font-size:11px;">(untuk menerima data & notifikasi email)</span></div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="cfgScriptUrl" placeholder="https://script.google.com/macros/s/.../exec" style="flex:1;font-size:13px;padding:10px 12px;">
+          </div>
+        </div>
+
+        <div style="margin-bottom:14px;">
+          <div class="qsub" style="margin-bottom:4px;">URL Google Sheet <span style="color:var(--muted);font-size:11px;">(untuk tombol Buka Google Sheet)</span></div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="cfgSheetUrl" placeholder="https://docs.google.com/spreadsheets/d/.../edit" style="flex:1;font-size:13px;padding:10px 12px;">
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-secondary" id="cfgSave" type="button" style="font-size:13px;padding:9px 18px;background:var(--navy);color:#fff;border-color:var(--navy);">Simpan Konfigurasi</button>
+          <button class="btn-secondary" id="cfgCancel" type="button" style="font-size:13px;padding:9px 18px;border-color:var(--muted);color:var(--muted);">Batal</button>
+        </div>
+        <div id="cfgMsg" style="font-size:12px;margin-top:8px;display:none;"></div>
+      </div>
 
       <div class="filter-tabs" id="filterTabs">
         <button type="button" class="filter-tab active" data-status="all">Semua</button>
@@ -401,8 +428,9 @@ const ALLOWED_EMAILS = ['director@astoncirebon.com', 'gm@astoncirebon.com', 'itm
 const APPS_SCRIPT_URL = 'GANTI_DENGAN_URL_WEB_APP_APPS_SCRIPT_ANDA';
 
 function sendToGoogleSheet(data){
-  if(!APPS_SCRIPT_URL || APPS_SCRIPT_URL.includes('GANTI_DENGAN')) return;
-  fetch(APPS_SCRIPT_URL, {
+  const url = (configData && configData.scriptUrl) ? configData.scriptUrl : APPS_SCRIPT_URL;
+  if(!url || url.includes('GANTI_DENGAN')) return;
+  fetch(url, {
     method: 'POST',
     mode: 'no-cors',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -562,7 +590,7 @@ if(auth){
       $('gmChangePass').style.display = 'none';
       $('gmContent').style.display = 'block';
       $('loggedInAs').textContent = 'Masuk sebagai: ' + user.email;
-      loadEntries();
+      loadConfig().then(loadEntries);
     } else if(user){
       // Email tidak terdaftar di daftar yang diizinkan
       auth.signOut();
@@ -640,6 +668,66 @@ $('cpSubmit').addEventListener('click', async ()=>{
 // ===== Logout =====
 $('gmLogout').addEventListener('click', ()=>{
   if(auth) auth.signOut();
+});
+
+// ===== Config panel =====
+let configData = { scriptUrl: '', sheetUrl: '' };
+
+async function loadConfig(){
+  if(!db) return;
+  try{
+    const doc = await db.collection('config').doc('integration').get();
+    if(doc.exists){
+      configData = doc.data();
+    }
+  } catch(e){ console.error('Gagal load config:', e); }
+}
+
+function openConfigPanel(){
+  $('cfgScriptUrl').value = configData.scriptUrl || '';
+  $('cfgSheetUrl').value  = configData.sheetUrl  || '';
+  $('cfgMsg').style.display = 'none';
+  $('gmConfigPanel').style.display = 'block';
+  $('cfgScriptUrl').scrollIntoView({behavior:'smooth', block:'center'});
+}
+
+$('gmShowConfig').addEventListener('click', openConfigPanel);
+
+$('cfgCancel').addEventListener('click', ()=>{
+  $('gmConfigPanel').style.display = 'none';
+});
+
+$('cfgSave').addEventListener('click', async ()=>{
+  const scriptUrl = $('cfgScriptUrl').value.trim();
+  const sheetUrl  = $('cfgSheetUrl').value.trim();
+  const msgEl = $('cfgMsg');
+  const btn = $('cfgSave');
+
+  btn.disabled = true; btn.textContent = 'Menyimpan...';
+  try{
+    await db.collection('config').doc('integration').set({ scriptUrl, sheetUrl });
+    configData = { scriptUrl, sheetUrl };
+    msgEl.style.color = 'var(--good)';
+    msgEl.textContent = '✓ Konfigurasi berhasil disimpan.';
+    msgEl.style.display = 'block';
+    setTimeout(()=>{ $('gmConfigPanel').style.display = 'none'; }, 1200);
+  } catch(e){
+    msgEl.style.color = 'var(--danger)';
+    msgEl.textContent = 'Gagal menyimpan. Coba lagi.';
+    msgEl.style.display = 'block';
+  } finally {
+    btn.disabled = false; btn.textContent = 'Simpan Konfigurasi';
+  }
+});
+
+// ===== Buka Google Sheet =====
+$('gmOpenSheet').addEventListener('click', ()=>{
+  if(!configData.sheetUrl){
+    showToast('URL Google Sheet belum diisi. Buka ⚙️ Konfigurasi terlebih dahulu.');
+    openConfigPanel();
+    return;
+  }
+  window.open(configData.sheetUrl, '_blank');
 });
 
 // ===== Feedback list + status follow-up =====
